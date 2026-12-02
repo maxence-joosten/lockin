@@ -2,7 +2,7 @@
 
 # ─────────────────────────────────────────────────────────────────────────────
 #  lockin — terminal focus session manager for Linux
-#  blocks distracting sites via /etc/hosts, kills distracting apps,
+#  blocks distracting sites via /etc/hosts, keeps distracting apps closed,
 #  shows a random quote + ascii art countdown timer
 # ─────────────────────────────────────────────────────────────────────────────
 
@@ -95,6 +95,29 @@ kill_apps() {
   done
 }
 
+# ── App watchdog (keeps blocked apps closed during the session) ──────────────
+
+WATCH_INTERVAL=5 # seconds between checks
+
+# Runs in the background; prints nothing so it doesn't mess up arttime
+_watch_apps() {
+  local parent=$1 app
+  while kill -0 "$parent" 2>/dev/null; do # stop if lockin itself dies
+    for app in "${BLOCKED_APPS[@]}"; do
+      pgrep -f "$app" &>/dev/null || continue
+      pkill -15 -f "$app"
+      sleep 2
+      pgrep -f "$app" &>/dev/null && pkill -9 -f "$app"
+    done
+    sleep "$WATCH_INTERVAL"
+  done
+}
+
+start_watchdog() {
+  _watch_apps "$$" &>/dev/null &
+  WATCH_PID=$!
+}
+
 # ── Random quote ──────────────────────────────────────────────────────────────
 
 _random_quote() {
@@ -161,6 +184,7 @@ run_session() {
 _cleanup() {
   tput cnorm 2>/dev/null
   echo ""
+  [[ -n "$WATCH_PID" ]] && kill "$WATCH_PID" 2>/dev/null
   [[ "$SITES_BLOCKED" == "1" ]] && unblock_sites
   if [[ -n "$START_TIME" ]]; then
     END_TIME=$(date +%s)
@@ -212,7 +236,10 @@ main() {
     block_sites
   fi
 
-  [[ "$BLOCK_APPS" =~ ^[Yy] ]] && kill_apps
+  if [[ "$BLOCK_APPS" =~ ^[Yy] ]]; then
+    kill_apps
+    start_watchdog
+  fi
 
   run_session
   trap - SIGINT SIGTERM

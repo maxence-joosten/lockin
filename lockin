@@ -204,14 +204,16 @@ main() {
 
   SITES_BLOCKED=0
 
+  # set the trap first, so ctrl+c during setup still unblocks sites
+  trap '_cleanup' SIGINT SIGTERM
+
   if [[ "$BLOCK_WEB" =~ ^[Yy] ]]; then
-    block_sites
     SITES_BLOCKED=1
+    block_sites
   fi
 
   [[ "$BLOCK_APPS" =~ ^[Yy] ]] && kill_apps
 
-  trap '_cleanup' SIGINT SIGTERM
   run_session
   trap - SIGINT SIGTERM
   _cleanup

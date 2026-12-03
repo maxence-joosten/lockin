@@ -99,6 +99,10 @@ kill_apps() {
 
 WATCH_INTERVAL=5 # seconds between checks
 
+_notify() {
+  command -v notify-send &>/dev/null && notify-send -u normal "lockin" "$1"
+}
+
 # Runs in the background; prints nothing so it doesn't mess up arttime
 _watch_apps() {
   local parent=$1 app
@@ -108,6 +112,8 @@ _watch_apps() {
       pkill -15 -f "$app"
       sleep 2
       pgrep -f "$app" &>/dev/null && pkill -9 -f "$app"
+      echo "$app" >>"$CAUGHT_FILE"
+      _notify "closed $app — stay locked in"
     done
     sleep "$WATCH_INTERVAL"
   done
@@ -196,7 +202,13 @@ _cleanup() {
     else
       echo "  $(yellow "⚠ quit early") — you focused for $(bold "${ELAPSED}") minutes."
     fi
+    if [[ -s "$CAUGHT_FILE" ]]; then
+      sort "$CAUGHT_FILE" | uniq -c | while read -r count app; do
+        echo "  $(dim "caught you opening") $app $(dim "${count}×")"
+      done
+    fi
   fi
+  [[ -n "$CAUGHT_FILE" ]] && rm -f "$CAUGHT_FILE"
   echo ""
   exit 0
 }
@@ -227,6 +239,7 @@ main() {
   echo "  $(dim "────────────────────────────")"
 
   SITES_BLOCKED=0
+  CAUGHT_FILE=$(mktemp -t lockin-caught.XXXXXX)
 
   # set the trap first, so ctrl+c during setup still unblocks sites
   trap '_cleanup' SIGINT SIGTERM

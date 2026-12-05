@@ -34,6 +34,18 @@ yellow() { printf '\033[33m%s\033[0m' "$*"; }
 cyan() { printf '\033[36m%s\033[0m' "$*"; }
 red() { printf '\033[31m%s\033[0m' "$*"; }
 
+die() {
+  echo "  $(red 'error:') $*" >&2
+  exit 1
+}
+
+header() {
+  echo ""
+  echo "  $(bold "lockin") ~ $(dim "$1")"
+  echo "  $(dim "────────────────────────────")"
+  echo ""
+}
+
 # ── Config ────────────────────────────────────────────────────────────────────
 
 init_config() {
@@ -60,6 +72,11 @@ _read_list() {
 load_config() {
   mapfile -t BLOCKED_SITES < <(_read_list "$SITES_FILE")
   mapfile -t BLOCKED_APPS < <(_read_list "$APPS_FILE")
+}
+
+# "https://www.Reddit.com/r/foo" → "reddit.com"
+_normalize_site() {
+  printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | sed -E 's#^[a-z]+://##; s#/.*##; s#:.*##; s#^www\.##'
 }
 
 # ── DNS flush ─────────────────────────────────────────────────────────────────
@@ -240,22 +257,16 @@ _cleanup() {
   exit 0
 }
 
-# ── Main ──────────────────────────────────────────────────────────────────────
+# ── Commands: session ─────────────────────────────────────────────────────────
 
-main() {
-  init_config
-  load_config
+cmd_session() {
   clear
-  echo ""
-  echo "  $(bold "lockin") ~ $(dim "focus session manager")"
-  echo "  $(dim "────────────────────────────")"
-  echo ""
+  header "focus session manager"
 
   printf "  $(green '›') how many minutes?      "
   read -r DURATION
   if ! [[ "$DURATION" =~ ^[0-9]+$ ]] || ((DURATION == 0)); then
-    echo "  $(red 'error:') enter a positive whole number." >&2
-    exit 1
+    die "enter a positive whole number."
   fi
 
   printf "  $(green '›') block websites? $(dim '(y/n)')  "
@@ -286,6 +297,113 @@ main() {
   run_session
   trap - SIGINT SIGTERM
   _cleanup
+}
+
+# ── Commands: managing sites & apps ──────────────────────────────────────────
+
+_kind_file() {
+  case "$1" in
+    site | sites) echo "$SITES_FILE" ;;
+    app | apps) echo "$APPS_FILE" ;;
+    *) die "expected 'site' or 'app', got '${1:-nothing}'" ;;
+  esac
+}
+
+cmd_add() {
+  local kind=$1 file name
+  file=$(_kind_file "$kind") || exit 1
+  shift
+  (($#)) || die "usage: lockin add $kind <name> [more names...]"
+  for name in "$@"; do
+    [[ "$file" == "$SITES_FILE" ]] && name=$(_normalize_site "$name")
+    if grep -qixF -- "$name" "$file"; then
+      echo "  $(dim '•') $name is already on the list"
+      continue
+    fi
+    echo "$name" >>"$file"
+    echo "  $(green '+') added $(bold "$name")"
+  done
+}
+
+cmd_rm() {
+  local kind=$1 file name tmp
+  file=$(_kind_file "$kind") || exit 1
+  shift
+  (($#)) || die "usage: lockin rm $kind <name> [more names...]"
+  for name in "$@"; do
+    [[ "$file" == "$SITES_FILE" ]] && name=$(_normalize_site "$name")
+    if ! grep -qixF -- "$name" "$file"; then
+      echo "  $(dim '•') $name isn't on the list"
+      continue
+    fi
+    tmp=$(mktemp)
+    grep -vixF -- "$name" "$file" >"$tmp"
+    cat "$tmp" >"$file" # keeps the file's permissions
+    rm -f "$tmp"
+    echo "  $(red '−') removed $(bold "$name")"
+  done
+}
+
+cmd_list() {
+  load_config
+  header "block lists"
+  echo "  $(bold "sites") $(dim "(${#BLOCKED_SITES[@]})")"
+  printf '    %s\n' "${BLOCKED_SITES[@]}"
+  echo ""
+  echo "  $(bold "apps") $(dim "(${#BLOCKED_APPS[@]})")"
+  printf '    %s\n' "${BLOCKED_APPS[@]}"
+  echo ""
+  echo "  $(dim "add: lockin add site|app <name>   remove: lockin rm site|app <name>")"
+  echo ""
+}
+
+cmd_edit() {
+  local editor="${VISUAL:-${EDITOR:-nano}}"
+  case "${1:-}" in
+    "") "$editor" "$SITES_FILE" "$APPS_FILE" ;;
+    *) "$editor" "$(_kind_file "$1")" ;;
+  esac
+}
+
+# ── Help ──────────────────────────────────────────────────────────────────────
+
+cmd_help() {
+  header "focus session manager"
+  cat <<EOF
+  $(bold usage)
+    lockin                          start a session
+
+  $(bold "block lists")
+    lockin list                     show blocked sites and apps
+    lockin add site <domain>...     e.g. lockin add site reddit.com
+    lockin add app <name>...        e.g. lockin add app discord
+    lockin rm site|app <name>...    remove from a list
+    lockin edit [sites|apps]        open the lists in \$EDITOR
+
+  $(bold other)
+    lockin help                     this screen
+
+  $(dim "lists live in $CONFIG_DIR")
+
+EOF
+}
+
+# ── Main ──────────────────────────────────────────────────────────────────────
+
+main() {
+  init_config
+
+  case "${1:-}" in
+    add) cmd_add "${@:2}" ;;
+    rm | remove) cmd_rm "${@:2}" ;;
+    list | ls) cmd_list ;;
+    edit) cmd_edit "${@:2}" ;;
+    help | -h | --help) cmd_help ;;
+    *)
+      load_config
+      cmd_session "$@"
+      ;;
+  esac
 }
 
 main "$@"

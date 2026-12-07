@@ -59,6 +59,7 @@ init_config() {
   if [[ ! -f "$APPS_FILE" ]]; then
     {
       echo "# apps lockin closes — one name per line, case-insensitive"
+      echo "# not sure about the name? open the app and run: lockin find <part of name>"
       printf '%s\n' "${DEFAULT_APPS[@]}"
     } >"$APPS_FILE"
   fi
@@ -349,6 +350,13 @@ cmd_add() {
     fi
     echo "$name" >>"$file"
     echo "  $(green '+') added $(bold "$name")"
+    if [[ "$file" == "$APPS_FILE" ]]; then
+      if [[ -n "$(_find_pids "$name")" ]]; then
+        echo "    $(dim "matches running processes — check with: lockin find $name")"
+      else
+        echo "    $(dim "not running right now — open it and run 'lockin find $name' to check")"
+      fi
+    fi
   done
 }
 
@@ -392,6 +400,35 @@ cmd_edit() {
   esac
 }
 
+cmd_find() {
+  local word=$1 pid line matched=() others=()
+  [[ -n "$word" ]] || die "usage: lockin find <part of an app name>"
+  local -A hit=()
+  for pid in $(_find_pids "$word"); do hit[$pid]=1; done
+
+  while read -r pid line; do
+    [[ "$pid" == "$$" ]] && continue
+    line="${line:0:90}"
+    if [[ -n "${hit[$pid]}" ]]; then matched+=("$line"); else others+=("$line"); fi
+  done < <(pgrep -a -i -f -u "$UID" -- "$(_re_escape "$word")")
+
+  header "processes matching '$word'"
+  if ((${#matched[@]})); then
+    echo "  $(green '✓') $(bold "would be closed") $(dim "(${#matched[@]} processes)")"
+    printf '%s\n' "${matched[@]}" | sort | uniq -c | sort -rn | head -8 |
+      while read -r count line; do echo "    $(dim "${count}×") $line"; done
+  else
+    echo "  $(yellow '•') nothing running would be closed for '$word'"
+    echo "    $(dim "is the app open? try a shorter or different part of its name")"
+  fi
+  if ((${#others[@]})); then
+    echo ""
+    echo "  $(dim "left alone (the word only appears in their arguments):")"
+    printf '%s\n' "${others[@]}" | head -5 | while read -r line; do echo "    $(dim "$line")"; done
+  fi
+  echo ""
+}
+
 # ── Help ──────────────────────────────────────────────────────────────────────
 
 cmd_help() {
@@ -405,6 +442,7 @@ cmd_help() {
     lockin add site <domain>...     e.g. lockin add site reddit.com
     lockin add app <name>...        e.g. lockin add app discord
     lockin rm site|app <name>...    remove from a list
+    lockin find <name>              show which running processes an app name catches
     lockin edit [sites|apps]        open the lists in \$EDITOR
 
   $(bold other)
@@ -425,6 +463,7 @@ main() {
     rm | remove) cmd_rm "${@:2}" ;;
     list | ls) cmd_list ;;
     edit) cmd_edit "${@:2}" ;;
+    find) cmd_find "$2" ;;
     help | -h | --help) cmd_help ;;
     *)
       load_config

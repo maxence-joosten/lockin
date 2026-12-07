@@ -58,7 +58,7 @@ init_config() {
   fi
   if [[ ! -f "$APPS_FILE" ]]; then
     {
-      echo "# apps lockin closes — one name per line"
+      echo "# apps lockin closes — one name per line, case-insensitive"
       printf '%s\n' "${DEFAULT_APPS[@]}"
     } >"$APPS_FILE"
   fi
@@ -123,20 +123,49 @@ unblock_sites() {
   echo " $(green '✓')"
 }
 
-# ── App killing ───────────────────────────────────────────────────────────────
+# ── App matching ──────────────────────────────────────────────────────────────
+#
+# An app matches when its name appears (case-insensitive) in:
+#   - the process name           steam → steam, steamwebhelper
+#   - the program path           vesktop → /usr/lib/vesktop/vesktop
+#                                steam → .../steamapps/common/<game>/game
+#   - the script a runtime runs  vesktop → electron /usr/lib/vesktop/app.asar
+# but NOT in plain arguments, so `vim steam-notes.md` is left alone.
+
+_re_escape() {
+  printf '%s' "$1" | sed 's/[][\.*^$+?(){}|/]/\\&/g'
+}
+
+_find_pids() {
+  local re
+  re=$(_re_escape "$1")
+  {
+    pgrep -i -u "$UID" -- "$re"
+    pgrep -i -f -u "$UID" -- "^[^ ]*${re}|^[^ ]*(electron|node|python|java)[^ ]* +[^ ]*${re}"
+  } 2>/dev/null | sort -un | grep -vxF -e "$$" -e "${WATCH_PID:-none}"
+}
+
+_close_app() { # $1 = app, prints nothing; returns 1 if it had to force kill
+  local pids
+  pids=$(_find_pids "$1")
+  [[ -z "$pids" ]] && return 0
+  kill -15 $pids 2>/dev/null
+  sleep 2
+  pids=$(_find_pids "$1")
+  [[ -z "$pids" ]] && return 0
+  kill -9 $pids 2>/dev/null
+  return 1
+}
 
 kill_apps() {
+  local app
   for app in "${BLOCKED_APPS[@]}"; do
-    PIDS=$(pgrep -f "$app")
-    [[ -z "$PIDS" ]] && continue
+    [[ -z "$(_find_pids "$app")" ]] && continue
     echo "  $(yellow '→') closing $app..."
-    pkill -15 -f "$app"
-    sleep 2
-    if pgrep -f "$app" &>/dev/null; then
-      echo "  $(red '⚠') force killing $app"
-      pkill -9 -f "$app"
-    else
+    if _close_app "$app"; then
       echo "  $(green '✓') closed $app"
+    else
+      echo "  $(red '⚠') force killed $app"
     fi
   done
 }
@@ -152,10 +181,8 @@ _watch_apps() {
   local parent=$1 app
   while kill -0 "$parent" 2>/dev/null; do # stop if lockin itself dies
     for app in "${BLOCKED_APPS[@]}"; do
-      pgrep -f "$app" &>/dev/null || continue
-      pkill -15 -f "$app"
-      sleep 2
-      pgrep -f "$app" &>/dev/null && pkill -9 -f "$app"
+      [[ -z "$(_find_pids "$app")" ]] && continue
+      _close_app "$app"
       echo "$app" >>"$CAUGHT_FILE"
       _notify "closed $app — stay locked in"
     done

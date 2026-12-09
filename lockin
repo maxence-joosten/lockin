@@ -288,20 +288,39 @@ _cleanup() {
 # ── Commands: session ─────────────────────────────────────────────────────────
 
 cmd_session() {
+  local DURATION="" BLOCK_WEB="" BLOCK_APPS="" ask=1
+  while (($#)); do
+    case "$1" in
+      -w | --web) BLOCK_WEB=y ;;
+      -a | --apps) BLOCK_APPS=y ;;
+      -A | --all | -wa | -aw) BLOCK_WEB=y BLOCK_APPS=y ;;
+      *[!0-9]*) die "unknown option '$1' — see: lockin help" ;;
+      *) DURATION=$1 ask=0 ;;
+    esac
+    shift
+  done
+
   clear
   header "focus session manager"
 
-  printf "  $(green '›') how many minutes?      "
-  read -r DURATION
-  if ! [[ "$DURATION" =~ ^[0-9]+$ ]] || ((DURATION == 0)); then
+  if [[ -z "$DURATION" ]]; then
+    printf "  $(green '›') how many minutes?      "
+    read -r DURATION
+  fi
+  if ! [[ "$DURATION" =~ ^[0-9]+$ ]] || ((10#$DURATION == 0)); then
     die "enter a positive whole number."
   fi
+  DURATION=$((10#$DURATION))
 
-  printf "  $(green '›') block websites? $(dim '(y/n)')  "
-  read -r BLOCK_WEB
-
-  printf "  $(green '›') close apps? $(dim '(y/n)')      "
-  read -r BLOCK_APPS
+  # with `lockin 25 ...` the flags decide; otherwise ask what wasn't given
+  if ((ask)) && [[ -z "$BLOCK_WEB" ]]; then
+    printf "  $(green '›') block websites? $(dim '(y/n)')  "
+    read -r BLOCK_WEB
+  fi
+  if ((ask)) && [[ -z "$BLOCK_APPS" ]]; then
+    printf "  $(green '›') close apps? $(dim '(y/n)')      "
+    read -r BLOCK_APPS
+  fi
 
   echo ""
   echo "  $(dim "────────────────────────────")"
@@ -435,7 +454,9 @@ cmd_help() {
   header "focus session manager"
   cat <<EOF
   $(bold usage)
-    lockin                          start a session
+    lockin                          start a session (asks everything)
+    lockin 25                       25 minutes, block nothing
+    lockin 25 -w | -a | -A          block sites | close apps | both
 
   $(bold "block lists")
     lockin list                     show blocked sites and apps

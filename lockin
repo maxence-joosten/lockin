@@ -90,6 +90,20 @@ flush_dns() {
   fi
 }
 
+# ── sudo (only /etc/hosts needs root) ────────────────────────────────────────
+
+# Ask for the password once and keep it fresh, so the unblock at the end
+# of a long session doesn't ask again
+sudo_keepalive() {
+  echo "  $(dim "sudo is needed to edit /etc/hosts")"
+  sudo -v || die "sudo failed — can't block sites."
+  (while kill -0 "$$" 2>/dev/null; do
+    sudo -n true 2>/dev/null
+    sleep 50
+  done) &>/dev/null &
+  SUDO_PID=$!
+}
+
 # ── Website blocking via /etc/hosts ──────────────────────────────────────────
 
 block_sites() {
@@ -264,6 +278,8 @@ _cleanup() {
   echo ""
   [[ -n "$WATCH_PID" ]] && kill "$WATCH_PID" 2>/dev/null
   [[ "$SITES_BLOCKED" == "1" ]] && unblock_sites
+  [[ -n "$SUDO_PID" ]] && kill "$SUDO_PID" 2>/dev/null
+
   if [[ -n "$START_TIME" ]]; then
     END_TIME=$(date +%s)
     ELAPSED=$(((END_TIME - START_TIME) / 60))
@@ -332,6 +348,7 @@ cmd_session() {
   trap '_cleanup' SIGINT SIGTERM
 
   if [[ "$BLOCK_WEB" =~ ^[Yy] ]]; then
+    sudo_keepalive
     SITES_BLOCKED=1
     block_sites
   fi
@@ -477,6 +494,7 @@ EOF
 # ── Main ──────────────────────────────────────────────────────────────────────
 
 main() {
+  ((EUID == 0)) && die "don't run lockin with sudo — it asks for sudo itself when it needs it."
   init_config
 
   case "${1:-}" in

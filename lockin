@@ -106,11 +106,11 @@ sudo_keepalive() {
 
 # ── Website blocking via /etc/hosts ──────────────────────────────────────────
 
+_remove_block() {
+  sudo sed -i "/$BLOCK_MARKER/,/$BLOCK_MARKER end/d" /etc/hosts
+}
+
 block_sites() {
-  if grep -q "$BLOCK_MARKER" /etc/hosts 2>/dev/null; then
-    echo "  $(yellow '⚠') sites already blocked"
-    return
-  fi
   local hosts
   mapfile -t hosts < <(
     for site in "${BLOCKED_SITES[@]}"; do
@@ -118,9 +118,9 @@ block_sites() {
       [[ "$site" != www.* ]] && echo "www.$site"
     done | sort -u
   )
-  printf "  $(cyan '→') blocking %d domains...\n" "${#hosts[@]}"
+  printf "  $(cyan '→') blocking %d domains..." "${#hosts[@]}"
+  _remove_block # drop leftovers from a crashed session so the current list applies
   {
-    echo ""
     echo "$BLOCK_MARKER"
     for host in "${hosts[@]}"; do
       echo "127.0.0.1  $host"
@@ -133,7 +133,7 @@ block_sites() {
 
 unblock_sites() {
   printf "  $(cyan '→') unblocking sites..."
-  sudo sed -i "/$BLOCK_MARKER/,/$BLOCK_MARKER end/d" /etc/hosts
+  _remove_block
   flush_dns
   echo " $(green '✓')"
 }

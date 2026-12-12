@@ -124,6 +124,7 @@ block_sites() {
     echo "$BLOCK_MARKER"
     for host in "${hosts[@]}"; do
       echo "127.0.0.1  $host"
+      echo "::1        $host"
     done
     echo "$BLOCK_MARKER end"
   } | sudo tee -a /etc/hosts >/dev/null
@@ -274,6 +275,7 @@ run_session() {
 # ── Cleanup / finish session ──────────────────────────────────────────────────
 
 _cleanup() {
+  trap '' SIGINT SIGTERM SIGHUP # don't get interrupted halfway through cleaning up
   tput cnorm 2>/dev/null
   echo ""
   [[ -n "$WATCH_PID" ]] && kill "$WATCH_PID" 2>/dev/null
@@ -344,8 +346,8 @@ cmd_session() {
   SITES_BLOCKED=0
   CAUGHT_FILE=$(mktemp -t lockin-caught.XXXXXX)
 
-  # set the trap first, so ctrl+c during setup still unblocks sites
-  trap '_cleanup' SIGINT SIGTERM
+  # set the trap first, so ctrl+c during setup still cleans up
+  trap '_cleanup' SIGINT SIGTERM SIGHUP
 
   if [[ "$BLOCK_WEB" =~ ^[Yy] ]]; then
     sudo_keepalive
@@ -359,7 +361,6 @@ cmd_session() {
   fi
 
   run_session
-  trap - SIGINT SIGTERM
   _cleanup
 }
 

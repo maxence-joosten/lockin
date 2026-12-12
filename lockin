@@ -466,6 +466,14 @@ cmd_find() {
   echo ""
 }
 
+cmd_unblock() {
+  if grep -q "$BLOCK_MARKER" /etc/hosts 2>/dev/null; then
+    unblock_sites
+  else
+    echo "  $(dim "nothing blocked")"
+  fi
+}
+
 # ── Help ──────────────────────────────────────────────────────────────────────
 
 cmd_help() {
@@ -485,6 +493,7 @@ cmd_help() {
     lockin edit [sites|apps]        open the lists in \$EDITOR
 
   $(bold other)
+    lockin unblock                  remove leftover blocks after a crash
     lockin help                     this screen
 
   $(dim "lists live in $CONFIG_DIR")
@@ -504,6 +513,7 @@ main() {
     list | ls) cmd_list ;;
     edit) cmd_edit "${@:2}" ;;
     find) cmd_find "$2" ;;
+    unblock) cmd_unblock ;;
     help | -h | --help) cmd_help ;;
     *)
       load_config

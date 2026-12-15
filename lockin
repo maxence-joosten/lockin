@@ -3,7 +3,7 @@
 # ─────────────────────────────────────────────────────────────────────────────
 #  lockin — terminal focus session manager for Linux
 #  blocks distracting sites via /etc/hosts, keeps distracting apps closed,
-#  shows a random quote + ascii art countdown timer
+#  shows a random quote + ascii art countdown timer, tracks your stats
 # ─────────────────────────────────────────────────────────────────────────────
 
 # ── Paths & settings ─────────────────────────────────────────────────────────
@@ -300,9 +300,9 @@ _cleanup() {
     echo ""
     echo "  $(bold "session ended") — $(date '+%H:%M')"
     if ((completed)); then
-      echo "  $(green "✓ completed") — you focused for $(bold "${focused}") minutes."
+      echo "  $(green "✓ completed") — you focused for $(bold "$(_fmt_minutes "$focused")")."
     else
-      echo "  $(yellow "⚠ quit early") — you focused for $(bold "${focused}") minutes."
+      echo "  $(yellow "⚠ quit early") — you focused for $(bold "$(_fmt_minutes "$focused")")."
     fi
     if ((caught > 0)); then
       sort "$CAUGHT_FILE" | uniq -c | while read -r count app; do
@@ -487,6 +487,44 @@ cmd_unblock() {
   fi
 }
 
+# ── Commands: stats ───────────────────────────────────────────────────────────
+
+_fmt_minutes() {
+  local m=$1
+  if ((m >= 60)); then printf '%dh %02dm' $((m / 60)) $((m % 60)); else printf '%dm' "$m"; fi
+}
+
+cmd_stats() {
+  header "stats"
+  if [[ ! -s "$LOG_FILE" ]]; then
+    echo "  $(dim "no sessions yet — run") lockin $(dim "to start one")"
+    echo ""
+    return
+  fi
+
+  local today week_start n done total today_m week_m longest caught
+  today=$(date +%F)
+  week_start=$(date -d '-6 day' +%F)
+  read -r n done total today_m week_m longest caught < <(
+    awk -F'\t' -v t="$today" -v w="$week_start" '
+      { n++; done += $5; total += $4; c += $6
+        if ($1 == t) tm += $4
+        if ($1 >= w) wm += $4
+        if ($4 > lg) lg = $4 }
+      END { printf "%d %d %d %d %d %d %d\n", n, done, total, tm, wm, lg, c }' "$LOG_FILE"
+  )
+
+
+  printf "  %-14s %s %s\n" "sessions" "$(bold "$n")" "$(dim "($done completed, $((done * 100 / n))%)")"
+  printf "  %-14s %s\n" "total focus" "$(bold "$(_fmt_minutes "$total")")"
+  printf "  %-14s %s\n" "today" "$(bold "$(_fmt_minutes "$today_m")")"
+  printf "  %-14s %s\n" "last 7 days" "$(bold "$(_fmt_minutes "$week_m")")"
+  printf "  %-14s %s\n" "longest" "$(bold "$(_fmt_minutes "$longest")")"
+  printf "  %-14s %s\n" "apps caught" "$(bold "$caught")"
+
+  echo ""
+}
+
 # ── Help ──────────────────────────────────────────────────────────────────────
 
 cmd_help() {
@@ -506,6 +544,7 @@ cmd_help() {
     lockin edit [sites|apps]        open the lists in \$EDITOR
 
   $(bold other)
+    lockin stats                    your focus stats
     lockin unblock                  remove leftover blocks after a crash
     lockin help                     this screen
 
@@ -526,6 +565,7 @@ main() {
     list | ls) cmd_list ;;
     edit) cmd_edit "${@:2}" ;;
     find) cmd_find "$2" ;;
+    stats) cmd_stats ;;
     unblock) cmd_unblock ;;
     help | -h | --help) cmd_help ;;
     *)

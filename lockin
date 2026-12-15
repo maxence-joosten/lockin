@@ -514,14 +514,41 @@ cmd_stats() {
       END { printf "%d %d %d %d %d %d %d\n", n, done, total, tm, wm, lg, c }' "$LOG_FILE"
   )
 
+  # streak: consecutive days with a completed session, ending today (or yesterday)
+  local days streak=0 d=$today
+  days=$(awk -F'\t' '$5 == 1 { print $1 }' "$LOG_FILE" | sort -u)
+  grep -qx "$d" <<<"$days" || d=$(date -d "$d -1 day" +%F)
+  while grep -qx "$d" <<<"$days"; do
+    ((streak++))
+    d=$(date -d "$d -1 day" +%F)
+  done
 
+  local fire=""
+  ((streak >= 3)) && fire=" 🔥"
   printf "  %-14s %s %s\n" "sessions" "$(bold "$n")" "$(dim "($done completed, $((done * 100 / n))%)")"
   printf "  %-14s %s\n" "total focus" "$(bold "$(_fmt_minutes "$total")")"
   printf "  %-14s %s\n" "today" "$(bold "$(_fmt_minutes "$today_m")")"
   printf "  %-14s %s\n" "last 7 days" "$(bold "$(_fmt_minutes "$week_m")")"
+  printf "  %-14s %s\n" "streak" "$(bold "$streak") $(dim "day(s)")$fire"
   printf "  %-14s %s\n" "longest" "$(bold "$(_fmt_minutes "$longest")")"
   printf "  %-14s %s\n" "apps caught" "$(bold "$caught")"
 
+  # last 7 days bar chart
+  local i mins=() labels=() max=1 m
+  for i in 6 5 4 3 2 1 0; do
+    d=$(date -d "-$i day" +%F)
+    m=$(awk -F'\t' -v d="$d" '$1 == d { s += $4 } END { print s + 0 }' "$LOG_FILE")
+    mins+=("$m")
+    labels+=("$(date -d "-$i day" +%a)")
+    ((m > max)) && max=$m
+  done
+  echo ""
+  for i in "${!mins[@]}"; do
+    local len=$((mins[i] * 24 / max)) bar=""
+    ((mins[i] > 0 && len == 0)) && len=1
+    for ((j = 0; j < 24; j++)); do ((j < len)) && bar+="█" || bar+="░"; done
+    printf "  %-4s %s  %s\n" "${labels[i]}" "$(cyan "$bar")" "$(dim "$(_fmt_minutes "${mins[i]}")")"
+  done
   echo ""
 }
 

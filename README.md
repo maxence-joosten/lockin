@@ -1,39 +1,62 @@
 # lockin
 
-A terminal command that forces you into focus mode — blocks distracting websites, closes distracting apps, and runs a timed session with random ASCII art.
+A terminal command that forces you into focus mode — blocks distracting websites, keeps distracting apps closed, runs a timed session with random ASCII art and tracks your focus stats.
 
 ![showcase](assets/showcase.gif)
 
 ## Features
 
-- Blocks distracting sites system-wide via `/etc/hosts` — works in every browser, no extension needed  
-- Kills distracting apps using `pkill` (with graceful + forced termination fallback)  
-- Shows a random quote at session start (always sanitized to a single line to avoid UI breaks in `arttime`)  
-- Runs ASCII art countdown via [`arttime`](https://github.com/poetaman/arttime) (automatically falls back to a clean, built-in progress bar if arttime is not installed)
-- Automatically unblocks sites and restores DNS after session ends  
-- Safe cleanup even if the script exits unexpectedly  
+- Blocks distracting sites system-wide via `/etc/hosts` — works in every browser, no extension needed
+- Closes distracting apps, and **keeps them closed**: reopen one mid-session and lockin closes it again (with a desktop notification)
+- Manage your block lists from the terminal: `lockin add site reddit.com`, `lockin add app discord`
+- `lockin find <name>` shows exactly which running processes an app name catches
+- Skip the questions with flags: `lockin 25 -A`
+- `lockin stats`: total focus time, streak, last 7 days chart, how often you got caught opening an app
+- Shows a random quote at session start (sanitized to a single line to avoid UI breaks in `arttime`)
+- Runs ASCII art countdown via [`arttime`](https://github.com/poetaman/arttime) (falls back to a built-in progress bar if arttime is not installed)
+- Automatically unblocks sites after the session, even on ctrl+c or when the terminal is closed
+
+## Usage
+
+```
+lockin                          start a session (asks everything)
+lockin 25                       25 minutes, block nothing
+lockin 25 -w | -a | -A          block sites | close apps | both
+
+lockin list                     show blocked sites and apps
+lockin add site <domain>...     e.g. lockin add site reddit.com
+lockin add app <name>...        e.g. lockin add app discord
+lockin rm site|app <name>...    remove from a list
+lockin find <name>              show which running processes an app name catches
+lockin edit [sites|apps]        open the lists in $EDITOR
+
+lockin stats                    your focus stats
+lockin unblock                  remove leftover blocks after a crash
+lockin help                     show all commands
+```
 
 ## Important Behavior
 
-- `arttime` is interactive → you must exit it manually (this is intended)  
-- Apps remain blocked for the full duration of the session  
-- Websites are unblocked only after `arttime` exits or the timer runs out 
-- Quotes are forcibly flattened into one line for compatibility  
+- `arttime` is interactive → you must exit it manually (this is intended). Time spent after the timer ends isn't counted in your stats.
+- Apps stay blocked for the full duration of the session (checked every 5 seconds)
+- Websites are unblocked only after `arttime` exits or the timer runs out
+- Quotes are forcibly flattened into one line for compatibility
 
- ## Requirements
+## Requirements
 
 - Linux (systemd-based distro recommended for DNS flushing)
-- `bash`
-- `sudo` access (for `/etc/hosts` modification)
+- `bash`, `procps` (`pgrep`)
+- `sudo` access (only for `/etc/hosts`)
 
 ### Optional but Recommended
 
-- [`arttime`](https://github.com/poetaman/arttime) — ASCII countdown timer UI  
-- `fortune-mod` — random quotes (fallback included if not installed)  
+- [`arttime`](https://github.com/poetaman/arttime) — ASCII countdown timer UI
+- `fortune-mod` — random quotes (fallback included if not installed)
+- `libnotify` (`notify-send`) — a notification when lockin closes an app mid-session
 
-# Install
+## Install
 
-### 1. Install Lockin
+### 1. Install lockin
 
 ```bash
 git clone https://github.com/maxence-joosten/lockin.git
@@ -56,44 +79,42 @@ source ~/.bashrc
 lockin
 ```
 
+**Don't run it with `sudo`.** lockin asks for your password itself, only when it needs to edit `/etc/hosts`. Running the whole thing as root would put your lists and stats in root's home folder and break the notifications.
+
 ## Customization
 
-Edit the script directly:
+The block lists are plain text files, one entry per line, created on first run:
 
-### Blocked sites
-```bash
-BLOCKED_SITES=(
-  "twitter.com"
-  "reddit.com"
-  "youtube.com"
-)
-```
+- `~/.config/lockin/sites` — domains; `www.` is added automatically
+- `~/.config/lockin/apps` — app names, matched case-insensitively
 
-### Blocked apps
-```bash
-BLOCKED_APPS=(
-  "vesktop"
-  "steam"
-)
-```
+Use `lockin add` / `lockin rm`, or edit them directly with `lockin edit`.
+
+### How app names are matched
+
+An app name matches a process when it appears in the process name or in the program's path, so you don't need to know the exact name:
+
+- `steam` catches `steam`, `steamwebhelper` and games started from `steamapps/`
+- `vesktop` catches `/usr/lib/vesktop/vesktop` and Electron apps started as `electron .../vesktop/app.asar`
+
+It does **not** match plain arguments, so `vim steam-notes.md` is left alone. Not sure? Open the app and run `lockin find <part of the name>`.
 
 To see available `arttime` visuals:
+
 ```bash
 ls /usr/share/arttime/textart/
 ```
 
+## Stats
+
+Sessions are logged to `~/.local/share/lockin/sessions.tsv` (one line per session: date, start time, planned minutes, focused minutes, completed, apps caught). Sessions shorter than a minute aren't logged.
+
 ## If Something Goes Wrong
 
-If Lockin crashes mid-session and sites remain blocked:
+If lockin crashes mid-session and sites remain blocked:
 
 ```bash
-sudo sed -i '/# lockin-block/,/# lockin-block end/d' /etc/hosts
-```
-
-Then flush DNS if needed:
-
-```bash
-sudo resolvectl flush-caches
+lockin unblock
 ```
 
 ## License

@@ -11,6 +11,7 @@ A terminal command that forces you into focus mode — blocks distracting websit
 - Manage your block lists from the terminal: `lockin add site reddit.com`, `lockin add app discord`
 - `lockin find <name>` shows exactly which running processes an app name catches
 - Skip the questions with flags: `lockin 25 -A`
+- Pomodoro mode: `lockin 25/5x4 -A` — sites and apps unlock during breaks and lock again after
 - `lockin stats`: total focus time, streak, last 7 days chart, how often you got caught opening an app
 - Shows a random quote at session start (sanitized to a single line to avoid UI breaks in `arttime`)
 - Runs ASCII art countdown via [`arttime`](https://github.com/poetaman/arttime) (falls back to a built-in progress bar if arttime is not installed)
@@ -22,6 +23,8 @@ A terminal command that forces you into focus mode — blocks distracting websit
 lockin                          start a session (asks everything)
 lockin 25                       25 minutes, block nothing
 lockin 25 -w | -a | -A          block sites | close apps | both
+lockin 25/5x4 -A                pomodoro: 4 rounds of 25 min with 5 min breaks
+lockin -P -A                    same, shortcut for 25/5x4
 
 lockin list                     show blocked sites and apps
 lockin add site <domain>...     e.g. lockin add site reddit.com
@@ -104,6 +107,18 @@ To see available `arttime` visuals:
 ```bash
 ls /usr/share/arttime/textart/
 ```
+
+## Pomodoro
+
+Give the duration as `work/break` or `work/breakxrounds` (rounds default to 4):
+
+```bash
+lockin 25/5x4 -A     # 4 × 25 min, 5 min breaks
+lockin 50/10x3 -w    # 3 × 50 min, 10 min breaks, only block sites
+lockin -P -A         # shortcut for 25/5x4
+```
+
+arttime shows every round as a goal (`goal-1/7`, …). During breaks lockin unblocks your sites and lets you open apps again; when the break ends everything is blocked again. You get a notification at each switch. Only work time counts in your stats.
 
 ## Stats
 

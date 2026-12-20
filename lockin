@@ -112,25 +112,30 @@ _remove_block() {
   sudo sed -i "/$BLOCK_MARKER/,/$BLOCK_MARKER end/d" /etc/hosts
 }
 
-block_sites() {
-  local hosts
-  mapfile -t hosts < <(
-    for site in "${BLOCKED_SITES[@]}"; do
-      echo "$site"
-      [[ "$site" != www.* ]] && echo "www.$site"
-    done | sort -u
-  )
-  printf "  $(cyan '→') blocking %d domains..." "${#hosts[@]}"
+_blocked_hosts() {
+  for site in "${BLOCKED_SITES[@]}"; do
+    echo "$site"
+    [[ "$site" != www.* ]] && echo "www.$site"
+  done | sort -u
+}
+
+# Quiet version, also used to re-block after a pomodoro break
+_write_block() {
   _remove_block # drop leftovers from a crashed session so the current list applies
   {
     echo "$BLOCK_MARKER"
-    for host in "${hosts[@]}"; do
+    _blocked_hosts | while read -r host; do
       echo "127.0.0.1  $host"
       echo "::1        $host"
     done
     echo "$BLOCK_MARKER end"
   } | sudo tee -a /etc/hosts >/dev/null
   flush_dns
+}
+
+block_sites() {
+  printf "  $(cyan '→') blocking %d domains..." "$(_blocked_hosts | wc -l)"
+  _write_block
   echo " $(green '✓')"
 }
 
@@ -198,6 +203,10 @@ _notify() {
 _watch_apps() {
   local parent=$1 app
   while kill -0 "$parent" 2>/dev/null; do # stop if lockin itself dies
+    if [[ -n "$PHASE_FILE" && "$(cat "$PHASE_FILE" 2>/dev/null)" == break ]]; then
+      sleep "$WATCH_INTERVAL" # pomodoro break: apps are allowed
+      continue
+    fi
     for app in "${BLOCKED_APPS[@]}"; do
       [[ -z "$(_find_pids "$app")" ]] && continue
       _close_app "$app"
@@ -211,6 +220,85 @@ _watch_apps() {
 start_watchdog() {
   _watch_apps "$$" &>/dev/null &
   WATCH_PID=$!
+}
+
+# ── Pomodoro ──────────────────────────────────────────────────────────────────
+#
+# arttime only shows the rounds (it gets every phase end as a goal); this
+# background planner unblocks everything during breaks and blocks it again after.
+
+# "25" → 1 round of 25 min, "25/5" → 4 rounds, "50/10x3" → 3 rounds of 50 min
+_parse_duration() {
+  [[ "$1" =~ ^([0-9]+)(/([0-9]+)(x([0-9]+))?)?$ ]] || return 1
+  WORK=$((10#${BASH_REMATCH[1]}))
+  if [[ -n "${BASH_REMATCH[2]}" ]]; then
+    BREAK=$((10#${BASH_REMATCH[3]}))
+    ROUNDS=$((10#${BASH_REMATCH[5]:-4}))
+  else
+    BREAK=0 ROUNDS=1
+  fi
+  ((WORK > 0 && ROUNDS > 0)) || return 1
+  DURATION=$((WORK * ROUNDS)) # focus minutes, breaks not included
+}
+
+_goal_time() { # 85 → 1h25m, the format arttime's -g understands
+  local h=$(($1 / 60)) m=$(($1 % 60))
+  if ((h == 0)); then
+    printf '%dm' "$m"
+  elif ((m == 0)); then
+    printf '%dh' "$h"
+  else
+    printf '%dh%dm' "$h" "$m"
+  fi
+}
+
+# 25/5x4 → "25m;30m;55m;1h;1h25m;1h30m;1h55m"
+_arttime_goals() {
+  local t=0 r goals=()
+  for ((r = 1; r <= ROUNDS; r++)); do
+    t=$((t + WORK))
+    goals+=("$(_goal_time "$t")")
+    if ((r < ROUNDS)); then
+      t=$((t + BREAK))
+      goals+=("$(_goal_time "$t")")
+    fi
+  done
+  (
+    IFS=';'
+    echo "${goals[*]}"
+  )
+}
+
+_pomodoro_phases() {
+  local r
+  for ((r = 1; r <= ROUNDS; r++)); do
+    echo work >"$PHASE_FILE"
+    if ((r > 1)); then
+      ((SITES_BLOCKED)) && _write_block
+      _notify "🍅 round $r/$ROUNDS — back to work"
+    fi
+    sleep $((WORK * 60))
+    ((r == ROUNDS)) && break
+    echo break >"$PHASE_FILE"
+    if ((SITES_BLOCKED)); then
+      _remove_block
+      flush_dns
+    fi
+    _notify "☕ ${BREAK} min break — sites and apps are unlocked"
+    sleep $((BREAK * 60))
+  done
+  _notify "✓ all $ROUNDS rounds done — nice work"
+}
+
+start_pomodoro() {
+  _pomodoro_phases &>/dev/null &
+  POMO_PID=$!
+}
+
+_stop_bg() { # kill a background loop and the sleep it's waiting on
+  [[ -z "$1" ]] && return
+  pkill -P "$1" 2>/dev/null
+  kill "$1" 2>/dev/null
 }
 
 # ── Random quote ──────────────────────────────────────────────────────────────
@@ -263,14 +351,27 @@ run_session() {
   QUOTE=$(_random_quote)
   START_TIME=$(date +%s)
   echo ""
-  echo "  $(bold "starting ${DURATION}-minute session")  $(dim "(ctrl+c to end early)")"
+  if ((ROUNDS > 1)); then
+    echo "  $(bold "starting ${ROUNDS}× ${WORK}-minute pomodoro")  $(dim "(${BREAK} min breaks, ctrl+c to end early)")"
+    start_pomodoro
+  else
+    echo "  $(bold "starting ${DURATION}-minute session")  $(dim "(ctrl+c to end early)")"
+  fi
   echo ""
   if command -v arttime &>/dev/null; then
-    arttime --nolearn --random -g "${DURATION}m" -t "❝ $QUOTE ❞"
+    arttime --nolearn --random -g "$(_arttime_goals)" -t "❝ $QUOTE ❞"
   else
     echo "  $(dim "❝ $QUOTE ❞")"
     echo ""
-    _fallback_timer "$DURATION"
+    local r
+    for ((r = 1; r <= ROUNDS; r++)); do
+      ((ROUNDS > 1)) && echo "  $(bold "🍅 round $r/$ROUNDS")"
+      _fallback_timer "$WORK"
+      if ((r < ROUNDS)); then
+        echo "  $(cyan "☕ ${BREAK} min break")"
+        _fallback_timer "$BREAK"
+      fi
+    done
   fi
 }
 
@@ -285,12 +386,17 @@ _cleanup() {
   trap '' SIGINT SIGTERM SIGHUP # don't get interrupted halfway through cleaning up
   tput cnorm 2>/dev/null
   echo ""
-  [[ -n "$WATCH_PID" ]] && kill "$WATCH_PID" 2>/dev/null
+  _stop_bg "$POMO_PID"
+  _stop_bg "$WATCH_PID"
   [[ "$SITES_BLOCKED" == "1" ]] && unblock_sites
-  [[ -n "$SUDO_PID" ]] && kill "$SUDO_PID" 2>/dev/null
+  _stop_bg "$SUDO_PID"
 
   if [[ -n "$START_TIME" ]]; then
-    local focused=$((($(date +%s) - START_TIME) / 60)) completed=0 caught=0
+    # count only work time: full rounds + the part of the current round before its break
+    local elapsed=$((($(date +%s) - START_TIME) / 60)) cycle=$((WORK + BREAK))
+    local in_round=$((elapsed % cycle))
+    local focused=$((elapsed / cycle * WORK + (in_round < WORK ? in_round : WORK)))
+    local completed=0 caught=0
     if ((focused >= DURATION)); then
       completed=1
       focused=$DURATION # arttime stays open after the timer; don't count that
@@ -304,6 +410,7 @@ _cleanup() {
     else
       echo "  $(yellow "⚠ quit early") — you focused for $(bold "$(_fmt_minutes "$focused")")."
     fi
+    ((ROUNDS > 1)) && echo "  $(dim "rounds:") $((focused / WORK))/$ROUNDS"
     if ((caught > 0)); then
       sort "$CAUGHT_FILE" | uniq -c | while read -r count app; do
         echo "  $(dim "caught you opening") $app $(dim "${count}×")"
@@ -311,7 +418,7 @@ _cleanup() {
     fi
     ((focused >= 1)) && _log_session "$focused" "$completed" "$caught"
   fi
-  [[ -n "$CAUGHT_FILE" ]] && rm -f "$CAUGHT_FILE"
+  rm -f "$CAUGHT_FILE" "$PHASE_FILE"
   echo ""
   exit 0
 }
@@ -319,14 +426,15 @@ _cleanup() {
 # ── Commands: session ─────────────────────────────────────────────────────────
 
 cmd_session() {
-  local DURATION="" BLOCK_WEB="" BLOCK_APPS="" ask=1
+  local spec="" BLOCK_WEB="" BLOCK_APPS="" ask=1
   while (($#)); do
     case "$1" in
       -w | --web) BLOCK_WEB=y ;;
       -a | --apps) BLOCK_APPS=y ;;
       -A | --all | -wa | -aw) BLOCK_WEB=y BLOCK_APPS=y ;;
-      *[!0-9]*) die "unknown option '$1' — see: lockin help" ;;
-      *) DURATION=$1 ask=0 ;;
+      -P | --pomodoro) spec="25/5x4" ask=0 ;;
+      [0-9]*) spec=$1 ask=0 ;;
+      *) die "unknown option '$1' — see: lockin help" ;;
     esac
     shift
   done
@@ -334,22 +442,19 @@ cmd_session() {
   clear
   header "focus session manager"
 
-  if [[ -z "$DURATION" ]]; then
-    printf "  $(green '›') how many minutes?      "
-    read -r DURATION
+  if [[ -z "$spec" ]]; then
+    printf "  $(green '›') how many minutes? $(dim '(or 25/5x4)')  "
+    read -r spec
   fi
-  if ! [[ "$DURATION" =~ ^[0-9]+$ ]] || ((10#$DURATION == 0)); then
-    die "enter a positive whole number."
-  fi
-  DURATION=$((10#$DURATION))
+  _parse_duration "$spec" || die "enter minutes (25) or a pomodoro (25/5x4)."
 
   # with `lockin 25 ...` the flags decide; otherwise ask what wasn't given
   if ((ask)) && [[ -z "$BLOCK_WEB" ]]; then
-    printf "  $(green '›') block websites? $(dim '(y/n)')  "
+    printf "  $(green '›') block websites? $(dim '(y/n)')          "
     read -r BLOCK_WEB
   fi
   if ((ask)) && [[ -z "$BLOCK_APPS" ]]; then
-    printf "  $(green '›') close apps? $(dim '(y/n)')      "
+    printf "  $(green '›') close apps? $(dim '(y/n)')              "
     read -r BLOCK_APPS
   fi
 
@@ -358,6 +463,8 @@ cmd_session() {
 
   SITES_BLOCKED=0
   CAUGHT_FILE=$(mktemp -t lockin-caught.XXXXXX)
+  PHASE_FILE=$(mktemp -t lockin-phase.XXXXXX) # made before the watchdog starts, so it can see breaks
+  echo work >"$PHASE_FILE"
 
   # set the trap first, so ctrl+c during setup still cleans up
   trap '_cleanup' SIGINT SIGTERM SIGHUP
@@ -561,6 +668,8 @@ cmd_help() {
     lockin                          start a session (asks everything)
     lockin 25                       25 minutes, block nothing
     lockin 25 -w | -a | -A          block sites | close apps | both
+    lockin 25/5x4 -A                pomodoro: 4 rounds of 25 min with 5 min breaks
+    lockin -P -A                    same, shortcut for 25/5x4
 
   $(bold "block lists")
     lockin list                     show blocked sites and apps

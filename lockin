@@ -196,7 +196,7 @@ kill_apps() {
 # ── App watchdog (keeps blocked apps closed during the session) ──────────────
 
 _notify() {
-  command -v notify-send &>/dev/null && notify-send -u normal "lockin" "$1"
+  command -v notify-send &>/dev/null && notify-send -a lockin -u normal "lockin" "$1"
 }
 
 # Runs in the background; prints nothing so it doesn't mess up arttime

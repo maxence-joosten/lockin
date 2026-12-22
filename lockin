@@ -222,10 +222,11 @@ start_watchdog() {
   WATCH_PID=$!
 }
 
-# ── Pomodoro ──────────────────────────────────────────────────────────────────
+# ── Timer & pomodoro ──────────────────────────────────────────────────────────
 #
 # arttime only shows the rounds (it gets every phase end as a goal); this
-# background planner unblocks everything during breaks and blocks it again after.
+# background planner sends the notifications, and in pomodoro mode unblocks
+# everything during breaks and blocks it again after. A normal session is 1 round.
 
 # "25" → 1 round of 25 min, "25/5" → 4 rounds, "50/10x3" → 3 rounds of 50 min
 _parse_duration() {
@@ -269,7 +270,7 @@ _arttime_goals() {
   )
 }
 
-_pomodoro_phases() {
+_phases() {
   local r
   for ((r = 1; r <= ROUNDS; r++)); do
     echo work >"$PHASE_FILE"
@@ -287,12 +288,25 @@ _pomodoro_phases() {
     _notify "☕ ${BREAK} min break — sites and apps are unlocked"
     sleep $((BREAK * 60))
   done
-  _notify "✓ all $ROUNDS rounds done — nice work"
+  if ((ROUNDS > 1)); then
+    _notify "✓ all $ROUNDS rounds done — nice work, press q in arttime to finish"
+  else
+    _notify "✓ ${WORK} min done — nice work, press q in arttime to finish"
+  fi
 }
 
-start_pomodoro() {
-  _pomodoro_phases &>/dev/null &
-  POMO_PID=$!
+start_phases() {
+  _phases &>/dev/null &
+  PHASES_PID=$!
+}
+
+# arttime sends its own "ARTTIME" notification at every goal and has no option
+# to turn that off, so it gets a notify-send that does nothing (its sound stays)
+_quiet_arttime() {
+  SHIM_DIR=$(mktemp -d -t lockin-shim.XXXXXX)
+  printf '#!/bin/sh\nexit 0\n' >"$SHIM_DIR/notify-send"
+  chmod +x "$SHIM_DIR/notify-send"
+  PATH="$SHIM_DIR:$PATH" arttime "$@"
 }
 
 _stop_bg() { # kill a background loop and the sleep it's waiting on
@@ -353,13 +367,13 @@ run_session() {
   echo ""
   if ((ROUNDS > 1)); then
     echo "  $(bold "starting ${ROUNDS}× ${WORK}-minute pomodoro")  $(dim "(${BREAK} min breaks, ctrl+c to end early)")"
-    start_pomodoro
   else
     echo "  $(bold "starting ${DURATION}-minute session")  $(dim "(ctrl+c to end early)")"
   fi
   echo ""
+  start_phases
   if command -v arttime &>/dev/null; then
-    arttime --nolearn --random -g "$(_arttime_goals)" -t "❝ $QUOTE ❞"
+    _quiet_arttime --nolearn --random -g "$(_arttime_goals)" -t "❝ $QUOTE ❞"
   else
     echo "  $(dim "❝ $QUOTE ❞")"
     echo ""
@@ -386,7 +400,7 @@ _cleanup() {
   trap '' SIGINT SIGTERM SIGHUP # don't get interrupted halfway through cleaning up
   tput cnorm 2>/dev/null
   echo ""
-  _stop_bg "$POMO_PID"
+  _stop_bg "$PHASES_PID"
   _stop_bg "$WATCH_PID"
   [[ "$SITES_BLOCKED" == "1" ]] && unblock_sites
   _stop_bg "$SUDO_PID"
@@ -419,6 +433,7 @@ _cleanup() {
     ((focused >= 1)) && _log_session "$focused" "$completed" "$caught"
   fi
   rm -f "$CAUGHT_FILE" "$PHASE_FILE"
+  [[ -n "$SHIM_DIR" ]] && rm -rf "$SHIM_DIR"
   echo ""
   exit 0
 }

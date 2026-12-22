@@ -44,6 +44,7 @@ lockin help                     show all commands
 - Apps stay blocked for the full duration of the session (checked every 5 seconds)
 - Websites are unblocked only after `arttime` exits or the timer runs out
 - Quotes are forcibly flattened into one line for compatibility
+- arttime's own notifications are muted (its sound still plays); lockin sends its own when the timer ends, when a break starts or ends, and when it closes an app
 
 ## Requirements
 

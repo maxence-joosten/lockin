@@ -1,0 +1,78 @@
+#compdef lockin
+# zsh completion for lockin
+
+# values from lockin itself; uses the profile given with -p, if any
+_lockin_values() {
+  local -a profile
+  local i=${words[(I)-p|--profile]}
+  ((i > 0 && i + 1 < CURRENT)) && profile=(-p "${words[i+1]}") # not the word being typed
+  lockin "${profile[@]}" __complete "$1" 2>/dev/null
+}
+
+_lockin() {
+  local curcontext="$curcontext" state line
+  local -a commands
+  commands=(
+    'add:add a site or app to a list'
+    'rm:remove a site or app from a list'
+    'list:show the block lists'
+    'edit:open the lists in $EDITOR'
+    'find:show which processes an app name catches'
+    'profile:manage profiles'
+    'stats:show your focus stats'
+    'unblock:remove leftover blocks after a crash'
+    'doctor:check that everything is set up right'
+    'help:show all commands'
+  )
+
+  _arguments -C \
+    '(-w --web)'{-w,--web}'[block sites]' \
+    '(-a --apps)'{-a,--apps}'[close apps]' \
+    '(-A --all)'{-A,--all}'[block sites and close apps]' \
+    '(-P --pomodoro)'{-P,--pomodoro}'[pomodoro: 25/5x4]' \
+    '(-t --tag)'{-t,--tag}'[tag the session]:tag:->tags' \
+    '(-p --profile)'{-p,--profile}'[use a profile]:profile:->profiles' \
+    '--version[show the version]' \
+    '1: :->first' \
+    '*:: :->args'
+
+  case $state in
+    tags) compadd -- ${(f)"$(_lockin_values tags)"} ;;
+    profiles) compadd -- default ${(f)"$(_lockin_values profiles)"} ;;
+    first)
+      _describe -t commands 'command' commands
+      _message 'or minutes: 25, or a pomodoro: 25/5x4'
+      ;;
+    args)
+      case $words[1] in
+        add) ((CURRENT == 2)) && compadd site app ;;
+        rm | remove)
+          if ((CURRENT == 2)); then
+            compadd site app
+          elif [[ $words[2] == site ]]; then
+            compadd -- ${(f)"$(_lockin_values sites)"}
+          elif [[ $words[2] == app ]]; then
+            compadd -- ${(f)"$(_lockin_values apps)"}
+          fi
+          ;;
+        edit) ((CURRENT == 2)) && compadd sites apps ;;
+        profile | profiles)
+          if ((CURRENT == 2)); then
+            compadd list new rm
+          elif [[ $words[2] == rm ]]; then
+            compadd -- ${(f)"$(_lockin_values profiles)"}
+          fi
+          ;;
+        stats)
+          if [[ $words[CURRENT-1] == (-t|--tag) ]]; then
+            compadd -- ${(f)"$(_lockin_values tags)"}
+          else
+            compadd -- -t --tag
+          fi
+          ;;
+      esac
+      ;;
+  esac
+}
+
+_lockin "$@"

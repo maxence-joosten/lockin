@@ -941,6 +941,19 @@ cmd_doctor() {
   ((problems == 0))
 }
 
+# ── Shell completions helper ──────────────────────────────────────────────────
+
+# hidden: `lockin __complete sites|apps|profiles|tags` prints plain values
+cmd_complete() {
+  case "${1:-}" in
+    sites) _read_list "$SITES_FILE" ;;
+    apps) _read_list "$APPS_FILE" ;;
+    profiles) find "$CONFIG_DIR/profiles" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' 2>/dev/null | sort ;;
+    tags) [[ -s "$LOG_FILE" ]] && awk -F'\t' '$7 != "" { print $7 }' "$LOG_FILE" | sort -u ;;
+  esac
+  return 0
+}
+
 # ── Help ──────────────────────────────────────────────────────────────────────
 
 cmd_help() {
@@ -1020,6 +1033,7 @@ main() {
     stats) cmd_stats "${@:2}" ;;
     unblock) cmd_unblock ;;
     doctor) cmd_doctor ;;
+    __complete) cmd_complete "${2:-}" ;;
     version | -v | --version) echo "lockin $VERSION" ;;
     help | -h | --help) cmd_help ;;
     *)

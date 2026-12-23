@@ -14,6 +14,9 @@ set -euo pipefail
 
 REPO_RAW="https://raw.githubusercontent.com/maxence-joosten/lockin/main"
 BIN_DIR="${LOCKIN_BIN_DIR:-$HOME/.local/bin}"
+FISH_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/fish/completions"
+BASH_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/bash-completion/completions"
+ZSH_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/zsh/site-functions"
 
 bold() { printf '\033[1m%s\033[0m' "$*"; }
 dim() { printf '\033[2m%s\033[0m' "$*"; }
@@ -128,6 +131,25 @@ check_path() {
   echo ""
 }
 
+# ── Shell completions ─────────────────────────────────────────────────────────
+
+install_completions() {
+  fetch completions/lockin.bash "$BASH_DIR/lockin"
+  ok "bash completions $(dim "→ $BASH_DIR")"
+  if command -v fish &>/dev/null; then
+    fetch completions/lockin.fish "$FISH_DIR/lockin.fish"
+    ok "fish completions $(dim "→ $FISH_DIR")"
+  fi
+  if command -v zsh &>/dev/null; then
+    fetch completions/_lockin "$ZSH_DIR/_lockin"
+    ok "zsh completions $(dim "→ $ZSH_DIR")"
+    if [[ "$(basename "${SHELL:-}")" == zsh ]] && ! grep -qs "$ZSH_DIR\|zsh/site-functions" "$HOME/.zshrc"; then
+      info "for zsh, add this to ~/.zshrc $(dim "(before compinit)"):"
+      echo "      fpath=($ZSH_DIR \$fpath)"
+    fi
+  fi
+}
+
 # ── Install / uninstall ───────────────────────────────────────────────────────
 
 do_install() {
@@ -136,6 +158,7 @@ do_install() {
   fetch lockin "$BIN_DIR/lockin"
   chmod +x "$BIN_DIR/lockin"
   ok "installed $(bold "$BIN_DIR/lockin")"
+  install_completions
   echo ""
   check_path
   echo "  run $(bold lockin) to start, or $(bold "lockin help") to see everything it can do."
@@ -148,8 +171,8 @@ do_uninstall() {
     warn "sites are still blocked — run $(bold "lockin unblock") first"
     exit 1
   fi
-  rm -f "$BIN_DIR/lockin"
-  ok "removed $BIN_DIR/lockin"
+  rm -f "$BIN_DIR/lockin" "$FISH_DIR/lockin.fish" "$BASH_DIR/lockin" "$ZSH_DIR/_lockin"
+  ok "removed lockin and its shell completions"
   echo ""
   echo "  $(dim "your lists and stats are kept. to delete them too:")"
   echo "    rm -rf ${XDG_CONFIG_HOME:-$HOME/.config}/lockin ${XDG_DATA_HOME:-$HOME/.local/share}/lockin"

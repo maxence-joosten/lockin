@@ -134,13 +134,13 @@ _write_block() {
 }
 
 block_sites() {
-  printf "  $(cyan '→') blocking %d domains..." "$(_blocked_hosts | wc -l)"
+  printf '  %s blocking %d domains...' "$(cyan '→')" "$(_blocked_hosts | wc -l)"
   _write_block
   echo " $(green '✓')"
 }
 
 unblock_sites() {
-  printf "  $(cyan '→') unblocking sites..."
+  printf '  %s unblocking sites...' "$(cyan '→')"
   _remove_block
   flush_dns
   echo " $(green '✓')"
@@ -170,13 +170,13 @@ _find_pids() {
 
 _close_app() { # $1 = app, prints nothing; returns 1 if it had to force kill
   local pids
-  pids=$(_find_pids "$1")
-  [[ -z "$pids" ]] && return 0
-  kill -15 $pids 2>/dev/null
+  mapfile -t pids < <(_find_pids "$1")
+  ((${#pids[@]})) || return 0
+  kill -15 "${pids[@]}" 2>/dev/null
   sleep 2
-  pids=$(_find_pids "$1")
-  [[ -z "$pids" ]] && return 0
-  kill -9 $pids 2>/dev/null
+  mapfile -t pids < <(_find_pids "$1")
+  ((${#pids[@]})) || return 0
+  kill -9 "${pids[@]}" 2>/dev/null
   return 1
 }
 
@@ -409,7 +409,8 @@ _cleanup() {
     # count only work time: full rounds + the part of the current round before its break
     local elapsed=$((($(date +%s) - START_TIME) / 60)) cycle=$((WORK + BREAK))
     local in_round=$((elapsed % cycle))
-    local focused=$((elapsed / cycle * WORK + (in_round < WORK ? in_round : WORK)))
+    local rounds_done=$((elapsed / cycle))
+    local focused=$((rounds_done * WORK + (in_round < WORK ? in_round : WORK)))
     local completed=0 caught=0
     if ((focused >= DURATION)); then
       completed=1
@@ -458,18 +459,18 @@ cmd_session() {
   header "focus session manager"
 
   if [[ -z "$spec" ]]; then
-    printf "  $(green '›') how many minutes? $(dim '(or 25/5x4)')  "
+    printf '  %s how many minutes? %s  ' "$(green '›')" "$(dim '(or 25/5x4)')"
     read -r spec
   fi
   _parse_duration "$spec" || die "enter minutes (25) or a pomodoro (25/5x4)."
 
   # with `lockin 25 ...` the flags decide; otherwise ask what wasn't given
   if ((ask)) && [[ -z "$BLOCK_WEB" ]]; then
-    printf "  $(green '›') block websites? $(dim '(y/n)')          "
+    printf '  %s block websites? %s          ' "$(green '›')" "$(dim '(y/n)')"
     read -r BLOCK_WEB
   fi
   if ((ask)) && [[ -z "$BLOCK_APPS" ]]; then
-    printf "  $(green '›') close apps? $(dim '(y/n)')              "
+    printf '  %s close apps? %s              ' "$(green '›')" "$(dim '(y/n)')"
     read -r BLOCK_APPS
   fi
 
@@ -624,16 +625,16 @@ cmd_stats() {
     return
   fi
 
-  local today week_start n done total today_m week_m longest caught
+  local today week_start n completed total today_m week_m longest caught
   today=$(date +%F)
   week_start=$(date -d '-6 day' +%F)
-  read -r n done total today_m week_m longest caught < <(
+  read -r n completed total today_m week_m longest caught < <(
     awk -F'\t' -v t="$today" -v w="$week_start" '
-      { n++; done += $5; total += $4; c += $6
+      { n++; done_n += $5; total += $4; c += $6
         if ($1 == t) tm += $4
         if ($1 >= w) wm += $4
         if ($4 > lg) lg = $4 }
-      END { printf "%d %d %d %d %d %d %d\n", n, done, total, tm, wm, lg, c }' "$LOG_FILE"
+      END { printf "%d %d %d %d %d %d %d\n", n, done_n, total, tm, wm, lg, c }' "$LOG_FILE"
   )
 
   # streak: consecutive days with a completed session, ending today (or yesterday)
@@ -647,7 +648,7 @@ cmd_stats() {
 
   local fire=""
   ((streak >= 3)) && fire=" 🔥"
-  printf "  %-14s %s %s\n" "sessions" "$(bold "$n")" "$(dim "($done completed, $((done * 100 / n))%)")"
+  printf "  %-14s %s %s\n" "sessions" "$(bold "$n")" "$(dim "($completed completed, $((completed * 100 / n))%)")"
   printf "  %-14s %s\n" "total focus" "$(bold "$(_fmt_minutes "$total")")"
   printf "  %-14s %s\n" "today" "$(bold "$(_fmt_minutes "$today_m")")"
   printf "  %-14s %s\n" "last 7 days" "$(bold "$(_fmt_minutes "$week_m")")"

@@ -1,0 +1,30 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: shellcheck
+        run: |
+          shellcheck --version
+          shellcheck lockin install.sh test/helpers.bash
+          shellcheck -s bash completions/lockin.bash
+      - name: zsh and fish syntax
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq zsh fish
+          zsh -n completions/_lockin
+          fish --no-execute completions/lockin.fish
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: install bats
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq bats
+      - name: tests
+        run: bats --print-output-on-failure test

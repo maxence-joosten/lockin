@@ -14,8 +14,9 @@ APPS_FILE="$CONFIG_DIR/apps"
 DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/lockin"
 LOG_FILE="$DATA_DIR/sessions.tsv" # date, start epoch, planned, focused, completed, caught
 
+HOSTS_FILE="${LOCKIN_HOSTS_FILE:-/etc/hosts}" # overridable so the tests never touch the real one
 BLOCK_MARKER="# lockin-block"
-WATCH_INTERVAL=5 # seconds between app checks during a session
+WATCH_INTERVAL="${LOCKIN_WATCH_INTERVAL:-5}" # seconds between app checks during a session
 
 # Written to the config files on first run
 DEFAULT_SITES=(
@@ -109,7 +110,7 @@ sudo_keepalive() {
 # ── Website blocking via /etc/hosts ──────────────────────────────────────────
 
 _remove_block() {
-  sudo sed -i "/$BLOCK_MARKER/,/$BLOCK_MARKER end/d" /etc/hosts
+  sudo sed -i "/$BLOCK_MARKER/,/$BLOCK_MARKER end/d" "$HOSTS_FILE"
 }
 
 _blocked_hosts() {
@@ -129,7 +130,7 @@ _write_block() {
       echo "::1        $host"
     done
     echo "$BLOCK_MARKER end"
-  } | sudo tee -a /etc/hosts >/dev/null
+  } | sudo tee -a "$HOSTS_FILE" >/dev/null
   flush_dns
 }
 
@@ -603,7 +604,7 @@ cmd_find() {
 }
 
 cmd_unblock() {
-  if grep -q "$BLOCK_MARKER" /etc/hosts 2>/dev/null; then
+  if grep -q "$BLOCK_MARKER" "$HOSTS_FILE" 2>/dev/null; then
     unblock_sites
   else
     echo "  $(dim "nothing blocked")"
@@ -727,4 +728,7 @@ main() {
   esac
 }
 
-main "$@"
+# only run when executed, not when sourced (the tests source it to test single functions)
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  main "$@"
+fi

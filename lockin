@@ -919,6 +919,16 @@ cmd_doctor() {
   else
     _ok "lockin $VERSION at $installed"
   fi
+  local shell_name completion=""
+  shell_name=$(basename "${SHELL:-bash}")
+  case "$shell_name" in
+    fish) completion="${XDG_CONFIG_HOME:-$HOME/.config}/fish/completions/lockin.fish" ;;
+    bash) completion="${XDG_DATA_HOME:-$HOME/.local/share}/bash-completion/completions/lockin" ;;
+    zsh) completion="${XDG_DATA_HOME:-$HOME/.local/share}/zsh/site-functions/_lockin" ;;
+  esac
+  if [[ -n "$completion" ]]; then
+    [[ -f "$completion" ]] && _ok "$shell_name completions" || _info "no $shell_name completions yet — run ./install.sh"
+  fi
   _ok "lists: $(_count_entries "$CONFIG_DIR/sites") sites, $(_count_entries "$CONFIG_DIR/apps") apps $(dim "($CONFIG_DIR)")"
   n=$(find "$CONFIG_DIR/profiles" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | wc -l)
   ((n > 0)) && _ok "$n other profile(s)"

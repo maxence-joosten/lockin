@@ -86,7 +86,7 @@ lockin --version                show the version
 
 ## Block lists
 
-![adding sites and apps, making a profile and checking an app name](assets/lists.gif)
+![adding a site and an app, and checking which processes an app name catches](assets/lists.gif)
 
 The lists are plain text files, one entry per line, created on first run:
 

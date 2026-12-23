@@ -8,6 +8,8 @@
 
 # ── Paths & settings ─────────────────────────────────────────────────────────
 
+VERSION="2.0.0"
+
 CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/lockin"
 SITES_FILE="$CONFIG_DIR/sites"
 APPS_FILE="$CONFIG_DIR/apps"
@@ -873,10 +875,76 @@ _stats_by_tag() { # $1 = log file; only shown once at least one session has a ta
   done
 }
 
+# ── Commands: doctor ──────────────────────────────────────────────────────────
+
+# _ok and _info always succeed, so "check && _ok || _bad" is a safe if-else here
+# shellcheck disable=SC2015
+cmd_doctor() {
+  header "doctor"
+  local problems=0 cmd installed n
+
+  _ok() { echo "  $(green '✓') $*"; }
+  _info() { echo "  $(cyan '•') $*"; }
+  _bad() {
+    echo "  $(red '✗') $1"
+    [[ -n "${2:-}" ]] && echo "      $(dim "$2")"
+    problems=$((problems + 1))
+  }
+
+  echo "  $(bold "tools")"
+  ((BASH_VERSINFO[0] >= 4)) && _ok "bash $BASH_VERSION" || _bad "bash $BASH_VERSION is too old" "lockin needs bash 4 or newer"
+  for cmd in pgrep sudo sed awk; do
+    command -v "$cmd" &>/dev/null && _ok "$cmd" || _bad "$cmd is missing"
+  done
+  date -d '1 day ago' +%F &>/dev/null && _ok "GNU date" || _bad "GNU date is missing" "install coreutils"
+  if command -v resolvectl &>/dev/null || command -v systemd-resolve &>/dev/null; then
+    _ok "DNS cache flush (systemd-resolved)"
+  else
+    _info "no resolvectl — the DNS cache isn't flushed, a block can take a minute to work"
+  fi
+  command -v arttime &>/dev/null && _ok "arttime" || _info "arttime not installed — a simple progress bar is used instead"
+  command -v fortune &>/dev/null && _ok "fortune" || _info "fortune not installed — built-in quotes are used"
+  command -v notify-send &>/dev/null && _ok "notify-send" || _info "notify-send not installed — no desktop notifications"
+
+  echo ""
+  echo "  $(bold "setup")"
+  installed=$(command -v lockin || true)
+  local installed_version=""
+  # versions before 2.0 don't know --version and would start a session: no input, short timeout
+  [[ -n "$installed" ]] && installed_version=$(timeout 3 "$installed" --version </dev/null 2>/dev/null | grep -m1 -o '^lockin [0-9.]*$')
+  if [[ -z "$installed" ]]; then
+    _bad "lockin is not on your PATH" "run ./install.sh from the repo"
+  elif [[ "$installed_version" != "lockin $VERSION" ]]; then
+    _bad "$installed is ${installed_version:-an older version}, this is lockin $VERSION" "update it: ./install.sh"
+  else
+    _ok "lockin $VERSION at $installed"
+  fi
+  _ok "lists: $(_count_entries "$CONFIG_DIR/sites") sites, $(_count_entries "$CONFIG_DIR/apps") apps $(dim "($CONFIG_DIR)")"
+  n=$(find "$CONFIG_DIR/profiles" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | wc -l)
+  ((n > 0)) && _ok "$n other profile(s)"
+  n=0
+  [[ -s "$LOG_FILE" ]] && n=$(wc -l <"$LOG_FILE")
+  _ok "$n session(s) logged $(dim "($LOG_FILE)")"
+  if grep -q "$BLOCK_MARKER" "$HOSTS_FILE" 2>/dev/null; then
+    _bad "sites are blocked in $HOSTS_FILE right now" "no session running? remove the block with: lockin unblock"
+  else
+    _ok "no leftover blocks in $HOSTS_FILE"
+  fi
+
+  echo ""
+  if ((problems == 0)); then
+    echo "  $(green "all good") — lock in!"
+  else
+    echo "  $(yellow "$problems problem(s)") found, see above"
+  fi
+  echo ""
+  ((problems == 0))
+}
+
 # ── Help ──────────────────────────────────────────────────────────────────────
 
 cmd_help() {
-  header "focus session manager"
+  header "focus session manager $(dim "v$VERSION")"
   cat <<EOF
   $(bold usage)
     lockin                          start a session (asks everything)
@@ -904,6 +972,8 @@ cmd_help() {
   $(bold other)
     lockin stats [-t <tag>]         your focus stats, optionally for one tag
     lockin unblock                  remove leftover blocks after a crash
+    lockin doctor                   check that everything is set up right
+    lockin --version                show the version
     lockin help                     this screen
 
   $(dim "lists live in $CONFIG_DIR")
@@ -949,6 +1019,8 @@ main() {
     profile | profiles) cmd_profile "${@:2}" ;;
     stats) cmd_stats "${@:2}" ;;
     unblock) cmd_unblock ;;
+    doctor) cmd_doctor ;;
+    version | -v | --version) echo "lockin $VERSION" ;;
     help | -h | --help) cmd_help ;;
     *)
       load_config

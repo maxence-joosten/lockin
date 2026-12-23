@@ -1,5 +1,7 @@
 # lockin
 
+[![ci](https://github.com/maxence-joosten/lockin/actions/workflows/ci.yml/badge.svg)](https://github.com/maxence-joosten/lockin/actions/workflows/ci.yml)
+
 A terminal command that forces you into focus mode: it blocks distracting websites, keeps distracting apps closed, runs a timed session with random ASCII art and tracks your focus stats.
 
 ![a lockin session: an app gets closed, arttime runs, and reopening the app gets caught](assets/showcase.gif)
@@ -161,6 +163,15 @@ lockin unblock
 ```
 
 Not sure what's wrong? `lockin doctor` checks the tools, your install, the completions and leftover blocks.
+
+## Development
+
+```bash
+bats test                                  # tests (bats-core)
+shellcheck lockin install.sh               # lint
+```
+
+The tests use temporary folders, a fake `sudo` and a temporary hosts file, so they never touch your real `/etc/hosts`, lists or apps. Commits follow [Conventional Commits](https://www.conventionalcommits.org/). See the [changelog](CHANGELOG.md) for what changed.
 
 ## License
 

@@ -51,21 +51,50 @@ header() {
 
 # ── Config ────────────────────────────────────────────────────────────────────
 
+_new_sites_file() { # $1 = file, rest = entries
+  local file=$1
+  shift
+  {
+    echo "# sites lockin blocks — one domain per line, www. is added automatically"
+    (($#)) && printf '%s\n' "$@"
+  } >"$file"
+}
+
+_new_apps_file() { # $1 = file, rest = entries
+  local file=$1
+  shift
+  {
+    echo "# apps lockin closes — one name per line, case-insensitive"
+    echo "# not sure about the name? open the app and run: lockin find <part of name>"
+    (($#)) && printf '%s\n' "$@"
+  } >"$file"
+}
+
 init_config() {
   mkdir -p "$CONFIG_DIR" "$DATA_DIR"
-  if [[ ! -f "$SITES_FILE" ]]; then
-    {
-      echo "# sites lockin blocks — one domain per line, www. is added automatically"
-      printf '%s\n' "${DEFAULT_SITES[@]}"
-    } >"$SITES_FILE"
-  fi
-  if [[ ! -f "$APPS_FILE" ]]; then
-    {
-      echo "# apps lockin closes — one name per line, case-insensitive"
-      echo "# not sure about the name? open the app and run: lockin find <part of name>"
-      printf '%s\n' "${DEFAULT_APPS[@]}"
-    } >"$APPS_FILE"
-  fi
+  [[ -f "$SITES_FILE" ]] || _new_sites_file "$SITES_FILE" "${DEFAULT_SITES[@]}"
+  [[ -f "$APPS_FILE" ]] || _new_apps_file "$APPS_FILE" "${DEFAULT_APPS[@]}"
+}
+
+# ── Profiles ──────────────────────────────────────────────────────────────────
+#
+# The lists in $CONFIG_DIR are the default profile; other profiles have their
+# own sites and apps in $CONFIG_DIR/profiles/<name>/. -p <name> picks one.
+
+PROFILE=""
+
+_valid_profile_name() {
+  [[ "$1" =~ ^[A-Za-z0-9_-]+$ ]] || die "profile names can only use letters, numbers, - and _"
+}
+
+use_profile() {
+  _valid_profile_name "$1"
+  [[ "$1" == default ]] && return
+  local dir="$CONFIG_DIR/profiles/$1"
+  [[ -d "$dir" ]] || die "no profile '$1' — create it with: lockin profile new $1"
+  PROFILE=$1
+  SITES_FILE="$dir/sites"
+  APPS_FILE="$dir/apps"
 }
 
 # Strips comments, surrounding whitespace and empty lines
@@ -477,6 +506,7 @@ cmd_session() {
 
   echo ""
   echo "  $(dim "────────────────────────────")"
+  [[ -n "$PROFILE" ]] && echo "  $(dim "profile:") $PROFILE"
 
   SITES_BLOCKED=0
   CAUGHT_FILE=$(mktemp -t lockin-caught.XXXXXX)
@@ -555,7 +585,7 @@ cmd_rm() {
 
 cmd_list() {
   load_config
-  header "block lists"
+  header "block lists${PROFILE:+ · profile $PROFILE}"
   echo "  $(bold "sites") $(dim "(${#BLOCKED_SITES[@]})")"
   printf '    %s\n' "${BLOCKED_SITES[@]}"
   echo ""
@@ -563,6 +593,7 @@ cmd_list() {
   printf '    %s\n' "${BLOCKED_APPS[@]}"
   echo ""
   echo "  $(dim "add: lockin add site|app <name>   remove: lockin rm site|app <name>")"
+  echo "  $(dim "other profiles: lockin profile list")"
   echo ""
 }
 
@@ -571,6 +602,56 @@ cmd_edit() {
   case "${1:-}" in
     "") "$editor" "$SITES_FILE" "$APPS_FILE" ;;
     *) "$editor" "$(_kind_file "$1")" ;;
+  esac
+}
+
+_count_entries() {
+  _read_list "$1" | wc -l
+}
+
+_profile_line() { # $1 = name, $2 = folder with its lists
+  echo "  $(bold "$(printf '%-12s' "$1")") $(dim "$(_count_entries "$2/sites") sites, $(_count_entries "$2/apps") apps")"
+}
+
+cmd_profile() {
+  local action=${1:-list} name=${2:-} dir
+  case "$action" in
+    list | ls)
+      header "profiles"
+      _profile_line default "$CONFIG_DIR"
+      for dir in "$CONFIG_DIR"/profiles/*/; do
+        [[ -d "$dir" ]] && _profile_line "$(basename "$dir")" "$dir"
+      done
+      echo ""
+      echo "  $(dim "use one: lockin 25 -A -p <name>   new: lockin profile new <name>")"
+      echo ""
+      ;;
+    new | add)
+      [[ -n "$name" ]] || die "usage: lockin profile new <name> [--empty]"
+      _valid_profile_name "$name"
+      [[ "$name" == default ]] && die "'default' is your normal lists"
+      dir="$CONFIG_DIR/profiles/$name"
+      [[ -e "$dir" ]] && die "profile '$name' already exists"
+      mkdir -p "$dir"
+      if [[ "${3:-}" == --empty ]]; then
+        _new_sites_file "$dir/sites"
+        _new_apps_file "$dir/apps"
+        echo "  $(green '+') created empty profile $(bold "$name")"
+      else
+        cp "$CONFIG_DIR/sites" "$CONFIG_DIR/apps" "$dir/"
+        echo "  $(green '+') created profile $(bold "$name") $(dim "(copy of your default lists)")"
+      fi
+      echo "    $(dim "change it: lockin add site <domain> -p $name, or lockin edit -p $name")"
+      ;;
+    rm | remove)
+      [[ -n "$name" ]] || die "usage: lockin profile rm <name>"
+      _valid_profile_name "$name"
+      dir="$CONFIG_DIR/profiles/$name"
+      [[ -d "$dir" ]] || die "no profile '$name'"
+      rm -rf "$dir"
+      echo "  $(red '−') removed profile $(bold "$name")"
+      ;;
+    *) die "usage: lockin profile [list | new <name> [--empty] | rm <name>]" ;;
   esac
 }
 
@@ -687,6 +768,7 @@ cmd_help() {
     lockin 25 -w | -a | -A          block sites | close apps | both
     lockin 25/5x4 -A                pomodoro: 4 rounds of 25 min with 5 min breaks
     lockin -P -A                    same, shortcut for 25/5x4
+    lockin 25 -A -p coding          use the lists of a profile
 
   $(bold "block lists")
     lockin list                     show blocked sites and apps
@@ -695,6 +777,12 @@ cmd_help() {
     lockin rm site|app <name>...    remove from a list
     lockin find <name>              show which running processes an app name catches
     lockin edit [sites|apps]        open the lists in \$EDITOR
+
+  $(bold profiles)
+    lockin profile list             show your profiles
+    lockin profile new <name>       new profile, copied from your lists (--empty for none)
+    lockin profile rm <name>        delete a profile
+    $(dim "add -p <name> to list, add, rm, edit or a session to use a profile")
 
   $(bold other)
     lockin stats                    your focus stats
@@ -710,7 +798,30 @@ EOF
 
 main() {
   ((EUID == 0)) && die "don't run lockin with sudo — it asks for sudo itself when it needs it."
+
+  # -p <profile> works with every command, so take it out first
+  local args=() profile=""
+  while (($#)); do
+    case "$1" in
+      -p | --profile)
+        [[ -n "${2:-}" ]] || die "$1 needs a profile name"
+        profile=$2
+        shift 2
+        ;;
+      --profile=*)
+        profile=${1#*=}
+        shift
+        ;;
+      *)
+        args+=("$1")
+        shift
+        ;;
+    esac
+  done
+  set -- "${args[@]}"
+
   init_config
+  [[ -n "$profile" ]] && use_profile "$profile"
 
   case "${1:-}" in
     add) cmd_add "${@:2}" ;;
@@ -718,6 +829,7 @@ main() {
     list | ls) cmd_list ;;
     edit) cmd_edit "${@:2}" ;;
     find) cmd_find "$2" ;;
+    profile | profiles) cmd_profile "${@:2}" ;;
     stats) cmd_stats ;;
     unblock) cmd_unblock ;;
     help | -h | --help) cmd_help ;;

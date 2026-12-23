@@ -793,6 +793,61 @@ _stats_report() { # $1 = log file, $2 = tag filter (empty for all)
     for ((j = 0; j < 24; j++)); do ((j < len)) && bar+="█" || bar+="░"; done
     printf "  %-4s %s  %s\n" "${labels[i]}" "$(cyan "$bar")" "$(dim "$(_fmt_minutes "${mins[i]}")")"
   done
+  _stats_heatmap "$log"
+  echo ""
+}
+
+# GitHub-style grid: one column per week, one row per weekday, greener = more focus
+HEATMAP_WEEKS=20
+HEATMAP_COLORS=(238 22 28 34 40) # 256-colour greys/greens: none, <30m, <1h, <2h, 2h+
+
+_heat_cell() { # $1 = minutes
+  local level=0
+  if (($1 >= 120)); then level=4; elif (($1 >= 60)); then level=3; elif (($1 >= 30)); then level=2; elif (($1 > 0)); then level=1; fi
+  printf '\033[38;5;%sm■\033[0m ' "${HEATMAP_COLORS[level]}"
+}
+
+_stats_heatmap() { # $1 = log file
+  local weeks=$HEATMAP_WEEKS i k row col d m
+  # start on the monday $weeks-1 weeks before this week's monday
+  local back=$(((weeks - 1) * 7 + $(date +%u) - 1))
+  local -A day_mins=()
+  while IFS=$'\t' read -r d m; do day_mins[$d]=$m; done < <(
+    awk -F'\t' '{ s[$1] += $4 } END { for (d in s) print d "\t" s[d] }' "$1"
+  )
+  local days=()
+  mapfile -t days < <(for ((i = back; i >= 0; i--)); do echo "-$i day"; done | LC_TIME=C date -f - '+%F %b')
+
+  # month names above the first week of each month
+  local months last="" label pos free=0
+  months=$(printf '%*s' $((weeks * 2 + 3)) '')
+  for ((col = 0; col < weeks; col++)); do
+    label=${days[col * 7]#* }
+    pos=$((col * 2))
+    if [[ "$label" != "$last" ]] && ((pos >= free)); then
+      months="${months:0:pos}$label${months:pos+3}"
+      free=$((pos + 4))
+    fi
+    last=$label
+  done
+
+  echo ""
+  echo "  $(bold "last $weeks weeks")"
+  echo "       $(dim "$months")"
+  local names=(mon "" wed "" fri "" sun)
+  for ((row = 0; row < 7; row++)); do
+    printf '  %s ' "$(dim "$(printf '%-4s' "${names[row]}")")"
+    for ((col = 0; col < weeks; col++)); do
+      k=$((col * 7 + row))
+      ((k < ${#days[@]})) || break # days after today
+      d=${days[k]%% *}
+      _heat_cell "${day_mins[$d]:-0}"
+    done
+    echo ""
+  done
+  printf '       %s ' "$(dim less)"
+  for m in 0 15 45 90 120; do _heat_cell "$m"; done
+  dim more
   echo ""
 }
 

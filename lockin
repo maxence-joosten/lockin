@@ -514,8 +514,10 @@ cmd_session() {
     read -r BLOCK_APPS
   fi
 
-  echo ""
-  echo "  $(dim "────────────────────────────")"
+  if ((ask)); then # close off the questions
+    echo ""
+    echo "  $(dim "────────────────────────────")"
+  fi
   [[ -n "$PROFILE" ]] && echo "  $(dim "profile:") $PROFILE"
   [[ -n "$TAG" ]] && echo "  $(dim "tag:") $TAG"
 

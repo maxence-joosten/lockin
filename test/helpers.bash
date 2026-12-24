@@ -22,6 +22,12 @@ setup() {
     exec "$@"'
   fake resolvectl 'exit 0'
   fake systemd-resolve 'exit 0'
+  # fake ss: lists $FAKE_SS_OUTPUT (if set), logs kill (-K) calls instead of doing them
+  fake ss '
+    if [[ " $* " == *" -K "* ]]; then echo "$*" >>"'"$BATS_TEST_TMPDIR"'/ss-kills"
+    else [[ -n "$FAKE_SS_OUTPUT" ]] && printf "%s\n" "$FAKE_SS_OUTPUT"; fi
+    exit 0'
+  export LOCKIN_RESWEEP_DELAY=1
   fake notify-send 'echo "$*" >>"'"$BATS_TEST_TMPDIR"'/notifications"'
   fake clear 'exit 0'
   # the fake arttime runs $FAKE_ARTTIME (if set) instead of showing a timer

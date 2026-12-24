@@ -118,3 +118,21 @@ src() {
   run _find_pids "s.eep"
   [ -z "$output" ]
 }
+
+@test "browser connections: only the browser's web connections are reset" {
+  src
+  export FAKE_SS_OUTPUT='tcp 0 0 192.168.1.46:56416 34.107.243.93:443 users:(("zen-bin",pid=5333,fd=106))
+tcp 0 0 [2a02:a03f::c7b9]:32958 [2a12:f680:86:0:face:b00c:3333:a3f]:443 users:(("zen-bin",pid=5333,fd=177))
+tcp 0 0 192.168.1.46:40000 1.2.3.4:443 users:(("steam",pid=42,fd=7))
+tcp 0 0 192.168.1.46:41000 5.6.7.8:443 users:(("chromium",pid=77,fd=9))'
+  _drop_browser_connections
+  run cat "$BATS_TEST_TMPDIR/ss-kills"
+  [[ "$output" == *"sport = :32958 or sport = :41000 or sport = :56416"* ]]
+  [[ "$output" != *40000* ]] # steam is left alone
+}
+
+@test "browser connections: nothing to reset, no kill call" {
+  src
+  _drop_browser_connections
+  [ ! -e "$BATS_TEST_TMPDIR/ss-kills" ]
+}

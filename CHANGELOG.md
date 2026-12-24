@@ -2,6 +2,12 @@
 
 All notable changes to lockin. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and lockin uses [semantic versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- Blocked sites kept loading after a pomodoro break, because the browser reused the connections it opened during the break; lockin now resets the browser's open connections when it blocks sites, and once more ~2 minutes later for pages that still had the address cached
+
 ## [2.0.0] - 2026-12-23
 
 ### Added

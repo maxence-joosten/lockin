@@ -19,6 +19,9 @@ LOG_FILE="$DATA_DIR/sessions.tsv" # date, start epoch, planned, focused, complet
 HOSTS_FILE="${LOCKIN_HOSTS_FILE:-/etc/hosts}" # overridable so the tests never touch the real one
 BLOCK_MARKER="# lockin-block"
 WATCH_INTERVAL="${LOCKIN_WATCH_INTERVAL:-5}" # seconds between app checks during a session
+RESWEEP_DELAY="${LOCKIN_RESWEEP_DELAY:-130}"  # seconds until open browser connections are reset a second time
+# process names whose open connections are reset when sites get blocked
+BROWSER_PROCS="zen|firefox|librewolf|floorp|waterfox|chrom|brave|vivaldi|opera|msedge"
 
 # Written to the config files on first run
 DEFAULT_SITES=(
@@ -163,6 +166,30 @@ _write_block() {
     echo "$BLOCK_MARKER end"
   } | sudo tee -a "$HOSTS_FILE" >/dev/null
   flush_dns
+  _drop_browser_connections
+  # browsers cache DNS for up to ~2 min, so a page opened right before the
+  # block can still reconnect to the real site once: sweep again after that
+  (
+    sleep "$RESWEEP_DELAY"
+    grep -q "$BLOCK_MARKER" "$HOSTS_FILE" 2>/dev/null && _drop_browser_connections
+  ) &>/dev/null 3>&- &
+}
+
+# /etc/hosts only affects new lookups: a browser keeps using the connections it
+# already has open (e.g. from a pomodoro break), so blocked sites keep loading.
+# Reset the browser's web connections; it reconnects and then hits the block.
+# Other sites just reconnect without you noticing.
+_drop_browser_connections() {
+  local ports
+  ports=$(ss -tunpH state established '( dport = :443 or dport = :80 )' 2>/dev/null |
+    grep -iE "users:\(\(\"($BROWSER_PROCS)" |
+    awk '{ n = split($4, a, ":"); print a[n] }' | sort -un)
+  [[ -n "$ports" ]] || return 0
+  local port filter=""
+  for port in $ports; do
+    filter+="${filter:+ or }sport = :$port"
+  done
+  sudo ss -K -tun state established "( dport = :443 or dport = :80 ) and ( $filter )" &>/dev/null
 }
 
 block_sites() {
